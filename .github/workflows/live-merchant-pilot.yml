@@ -1,0 +1,76 @@
+name: Live merchant pilot
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/live-merchant-pilot.yml'
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm init -y
+          npm install crawlee@3 playwright@1 robots-parser
+          npx playwright install --with-deps chromium
+      - name: Limited live source pilot
+        run: |
+          cat > pilot.mjs <<'EOF'
+          import fs from 'node:fs';
+          import { PlaywrightCrawler, Configuration } from 'crawlee';
+          import { chromium } from 'playwright';
+          import robotsParser from 'robots-parser';
+          const agent='SHOPARIA-ResearchPilot/0.1 (+https://github.com/lobsterlobs/shoparia)';
+          const report={checked_at:new Date().toISOString(),mode:'limited research, no publication of offers',sources:[],verified_offers:0};
+          const url='https://www.bike24.com/p2205123.html';
+          const merchant={name:'BIKE24',url,shipping_to_BG:'listed by merchant; basket cost unverified',shipping_source:'https://www.bike24.com/shipping.html',status:'pending'};
+          report.sources.push(merchant);
+          try {
+            const robotsUrl=new URL('/robots.txt',url).href;
+            const r=await fetch(robotsUrl,{headers:{'User-Agent':agent},redirect:'error',signal:AbortSignal.timeout(15000)});
+            if(!r.ok)throw Error('robots HTTP '+r.status);
+            const robots=robotsParser(robotsUrl,await r.text());
+            if(robots.isAllowed(url,agent)!==true)throw Error('robots does not allow this URL');
+            const crawler=new PlaywrightCrawler({maxConcurrency:1,maxRequestRetries:0,maxRequestsPerCrawl:1,useSessionPool:false,launchContext:{launcher:chromium,launchOptions:{headless:true}},preNavigationHooks:[async({page})=>{
+              await page.setExtraHTTPHeaders({'User-Agent':agent});
+              await page.route('**/*',async route=>{
+                const u=new URL(route.request().url());
+                if(route.request().isNavigationRequest() && u.href!==url) return route.abort();
+                if(['image','font','media'].includes(route.request().resourceType()) || u.origin!==new URL(url).origin || robots.isAllowed(u.href,agent)!==true) return route.abort();
+                return route.continue();
+              });
+            }],requestHandler:async({page,response})=>{
+              const status=response?.status();
+              if(status!==200)throw Error('HTTP '+status);
+              const scripts=await page.locator('script[type="application/ld+json"]').allTextContents();
+              const products=[];
+              function walk(o){if(!o||typeof o!=='object')return;if(Array.isArray(o)){o.forEach(walk);return}if([o['@type']].flat().includes('Product'))products.push(o);if(o['@graph'])walk(o['@graph']);}
+              for(const s of scripts){try{walk(JSON.parse(s))}catch{}}
+              merchant.products=products.map(p=>({name:p.name,gtin:p.gtin13??p.gtin??p.gtin14??null,sku:p.sku??null,offers:[p.offers??[]].flat().slice(0,8).map(o=>({price:o.price??o.lowPrice??null,currency:o.priceCurrency??null,availability:o.availability??null,valid_until:o.priceValidUntil??null})),delivery:null,final_price:null,verified:false}));
+              merchant.status=products.length?'product_data_found':'no_product_schema';
+            },failedRequestHandler:async({request},error)=>{merchant.status='blocked_or_failed';merchant.error=String(error?.message??request.errorMessages?.at(-1)??'unknown');}},new Configuration({persistStorage:false,purgeOnStart:true}));
+            await crawler.run([url]);
+          }catch(e){merchant.status='blocked_or_failed';merchant.error=e.message}
+          const open={name:'Open Prices',url:'https://prices.openfoodfacts.org/api/v1/prices',status:'pending',type:'price observations, not online offers'};
+          report.sources.push(open);
+          try{
+            const r=await fetch(open.url,{headers:{'User-Agent':agent},signal:AbortSignal.timeout(20000)});
+            if(!r.ok)throw Error('HTTP '+r.status);
+            const j=await r.json();const rows=Array.isArray(j)?j:(j.items??j.results??[]);
+            open.count=rows.length;open.sample=rows.slice(0,5).map(x=>({product_code:x.product_code,price:x.price,currency:x.currency,date:x.date,location_id:x.location_id}));open.status=rows.length?'observations_received':'empty_or_unknown_schema';
+          }catch(e){open.status='failed';open.error=e.message}
+          fs.writeFileSync('live-pilot.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'## SHOPARIA live pilot\n\n'+report.sources.map(s=>'- '+s.name+': '+s.status).join('\n')+'\n\nVerified offers: 0 (delivery and comparison not confirmed).\n');
+          EOF
+          node pilot.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-pilot-report
+          path: live-pilot.json
