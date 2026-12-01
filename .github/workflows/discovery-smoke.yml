@@ -1,0 +1,72 @@
+name: Discovery smoke test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/discovery-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install actual browser components
+        run: |
+          npm init -y
+          npm install crawlee@3 playwright@1
+          npx playwright install --with-deps chromium
+      - name: Test discovery, verification and price changes
+        run: |
+          cat > smoke.mjs <<'EOF'
+          import http from 'node:http';
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import { DatabaseSync } from 'node:sqlite';
+          import { PlaywrightCrawler, Configuration } from 'crawlee';
+          import { chromium } from 'playwright';
+          let price=30;
+          const server=http.createServer((req,res)=>{
+            res.setHeader('content-type','text/html');
+            if(req.url==='/robots.txt'){res.end('User-agent: *\nAllow: /');return}
+            if(req.url==='/'){res.end('<a href="/product">Product</a>');return}
+            if(req.url!=='/product'){res.writeHead(404);res.end();return}
+            res.end('<script type="application/ld+json">'+JSON.stringify({'@type':'Product',name:'Synthetic test product',gtin13:'4006381333931',offers:{'@type':'Offer',price,priceCurrency:'EUR',availability:'https://schema.org/InStock'}})+'</script>');
+          });
+          await new Promise(r=>server.listen(0,'127.0.0.1',r));
+          const base='http://127.0.0.1:'+server.address().port;
+          const db=new DatabaseSync(':memory:');
+          db.exec('CREATE TABLE history(price REAL, checked_at TEXT)');
+          async function scan(){
+            let found;
+            const crawler=new PlaywrightCrawler({maxConcurrency:1,maxRequestRetries:0,maxRequestsPerCrawl:2,launchContext:{launcher:chromium,launchOptions:{headless:true}},requestHandler:async({page,request,enqueueLinks})=>{
+              if(new URL(request.url).pathname==='/'){await enqueueLinks({globs:[base+'/product']});return;}
+              found=JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
+            }},new Configuration({persistStorage:false,purgeOnStart:true}));
+            await crawler.run([base+'/']);
+            assert.ok(found);
+            assert.equal(found.offers.priceCurrency,'EUR');
+            db.prepare('INSERT INTO history VALUES (?,?)').run(found.offers.price,new Date().toISOString());
+            return found;
+          }
+          try {
+            const first=await scan();assert.equal(first.offers.price,30);
+            price=20;const second=await scan();assert.equal(second.offers.price,20);
+            const history=db.prepare('SELECT * FROM history').all();
+            assert.equal(history.length,2);
+            const delivery=5, competitor=40, total=second.offers.price+delivery;
+            const report={mode:'synthetic test only',browser:'Crawlee + Playwright',history,delivery,total,competitor,saving:competitor-total,real_offers:0,changedetection:'not tested; separate service required'};
+            assert.equal(report.saving,15);
+            fs.writeFileSync('discovery-smoke.json',JSON.stringify(report,null,2));
+            console.log(JSON.stringify(report,null,2));
+          } finally {server.close();db.close();}
+          EOF
+          node smoke.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: discovery-smoke-report
+          path: discovery-smoke.json
