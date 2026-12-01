@@ -1,0 +1,126 @@
+{
+  "checked_at": "2026-12-01T07:12:20.321Z",
+  "sources": [
+    {
+      "name": "Tradeinn",
+      "robots_status": 200,
+      "sitemaps": 5,
+      "api_index_status": 301
+    },
+    {
+      "name": "Outletcity",
+      "robots_status": 200,
+      "sitemaps": 5,
+      "api_index_status": 406
+    },
+    {
+      "name": "YOOX",
+      "robots_status": 403,
+      "sitemaps": 0,
+      "api_index_status": null
+    },
+    {
+      "name": "BestSecret",
+      "robots_status": 200,
+      "sitemaps": 0,
+      "api_index_status": 404
+    },
+    {
+      "name": "Bike-Discount",
+      "robots_status": 200,
+      "sitemaps": 5,
+      "api_index_status": 403
+    },
+    {
+      "name": "Bergfreunde",
+      "robots_status": 200,
+      "sitemaps": 1,
+      "api_index_status": 404
+    },
+    {
+      "name": "Piccantino",
+      "robots_status": 200,
+      "sitemaps": 5,
+      "api_index_status": 404
+    },
+    {
+      "name": "Coffee Circle",
+      "robots_status": 200,
+      "sitemaps": 1,
+      "api_index_status": 308
+    },
+    {
+      "name": "Greenplantation",
+      "robots_status": 403,
+      "sitemaps": 0,
+      "api_index_status": null
+    },
+    {
+      "name": "COOS Cosmetics",
+      "robots_status": 200,
+      "sitemaps": 1,
+      "api_index_status": 404
+    },
+    {
+      "name": "Stillt Coffee",
+      "robots_status": 200,
+      "sitemaps": 1,
+      "api_index_status": 404
+    },
+    {
+      "name": "Coffee & Coconuts",
+      "robots_status": 200,
+      "sitemaps": 1,
+      "api_index_status": 404
+    },
+    {
+      "name": "RDCL Coffee",
+      "robots_status": 200,
+      "sitemaps": 1,
+      "api_index_status": 404
+    },
+    {
+      "name": "Unbound",
+      "robots_status": 200,
+      "sitemaps": 1,
+      "api_index_status": 404
+    },
+    {
+      "name": "Outlet Moto",
+      "robots_status": 200,
+      "sitemaps": 1,
+      "api_index_status": 404
+    },
+    {
+      "name": "Zooplus",
+      "robots_status": 200,
+      "sitemaps": 1,
+      "api_index_status": 404
+    },
+    {
+      "name": "Petissimo",
+      "robots_status": 200,
+      "sitemaps": 0,
+      "api_index_status": 403
+    },
+    {
+      "name": "Footshop",
+      "robots_status": 200,
+      "sitemaps": 2,
+      "api_index_status": 404
+    },
+    {
+      "name": "Computeruniverse",
+      "robots_status": 403,
+      "sitemaps": 0,
+      "api_index_status": null
+    },
+    {
+      "name": "KoRo",
+      "robots_status": 200,
+      "sitemaps": 0,
+      "api_index_status": 308
+    }
+  ],
+  "verified_offers": 0
+}
