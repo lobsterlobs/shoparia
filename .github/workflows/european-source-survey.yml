@@ -1,0 +1,63 @@
+name: European source survey
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/european-source-survey.yml'
+permissions:
+  contents: read
+jobs:
+  survey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm init -y
+          npm install robots-parser fast-xml-parser
+      - name: Survey public catalog metadata
+        run: |
+          cat > survey.mjs <<'EOF'
+          import fs from 'node:fs';
+          import robotsParser from 'robots-parser';
+          import {XMLParser} from 'fast-xml-parser';
+          const shops=[["Tradeinn","https://www.tradeinn.com/"],["Outletcity","https://www.outletcity.com/"],["YOOX","https://www.yoox.com/"],["BestSecret","https://www.bestsecret.com/"],["Bike-Discount","https://www.bike-discount.de/"],["Bergfreunde","https://www.bergfreunde.eu/"],["Piccantino","https://www.piccantino.com/"],["Coffee Circle","https://www.coffeecircle.com/"],["Greenplantation","https://www.greenplantation.eu/"],["COOS Cosmetics","https://www.coos-cosmetics.com/"],["Stillt Coffee","https://stilltcoffee.nl/"],["Coffee & Coconuts","https://coffeeandcoconuts.com/"],["RDCL Coffee","https://rdcl.coffee/"],["Unbound","https://unbound.at/"],["Outlet Moto","https://www.outletmoto.com/"],["Zooplus","https://www.zooplus.bg/"],["Petissimo","https://www.petissimo.bg/"],["Footshop","https://www.footshop.bg/"],["Computeruniverse","https://www.computeruniverse.net/"],["KoRo","https://www.koro.com/"]];
+          const agent='SHOPARIA-ResearchPilot/0.2 (+https://github.com/lobsterlobs/shoparia)';
+          const report={checked_at:new Date().toISOString(),mode:'discovery of public source metadata only; no merchant catalog harvesting or publication',sources:[],verified_offers:0};
+          async function get(url,limit=262144){
+           const r=await fetch(url,{headers:{'User-Agent':agent,Accept:'application/json, application/xml, text/xml, text/plain, text/html'},redirect:'manual',signal:AbortSignal.timeout(12000)});
+           if(!r.ok){await r.body?.cancel();return {status:r.status,redirect:r.headers.get('location')};}
+           const reader=r.body.getReader();let size=0;const chunks=[];while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>limit){await reader.cancel();return {status:r.status,too_large:true,type:r.headers.get('content-type')}}chunks.push(value)}
+           return {status:r.status,type:r.headers.get('content-type'),body:Buffer.concat(chunks).toString('utf8')};
+          }
+          for(const [name,base] of shops){
+           const row={name,base,commercial_permission:'not established',shipping_to_BG:'requires merchant/product verification'};
+           report.sources.push(row);
+           try{
+           const ru=new URL('/robots.txt',base).href;const r=await get(ru);
+           row.robots_status=r.status;
+           if(r.status!==200||!r.body||/<!doctype html|<html/i.test(r.body)){row.status='robots_unavailable_or_invalid';continue}
+           const robots=robotsParser(ru,r.body);
+           row.sitemaps=(robots.getSitemaps()||[]).slice(0,5);
+           const api=new URL('/wp-json/',base).href;
+           if(robots.isAllowed(api,agent)!==true){row.status='api_disallowed';continue}
+           const a=await get(api,1048576);
+           row.api_index_status=a.status;
+           if(a.status===200&&a.body){try{const j=JSON.parse(a.body);row.woocommerce_store_api=(j.namespaces||[]).includes('wc/store/v1');row.status=row.woocommerce_store_api?'public_store_api_advertised':'no_store_api_advertised'}catch{row.status='not_json'}}else row.status='api_index_unavailable';
+           }catch(e){row.status='error';row.error=e.message}
+           finally{await new Promise(r=>setTimeout(r,700))}
+          }
+          const open={name:'Open Prices',url:'https://prices.openfoodfacts.org/api/v1/prices',status:'pending'};report.sources.push(open);
+          try{const r=await get(open.url+'?order_by=-date');if(r.status!==200)throw Error('HTTP '+r.status);const j=JSON.parse(r.body);const rows=Array.isArray(j)?j:j.items??j.results??[];open.status=rows.length?'observations_received':'empty';open.count=rows.length;open.sample=rows.slice(0,5).map(x=>({product_code:x.product_code,price:x.price,currency:x.currency,date:x.date}));}catch(e){open.status='error';open.error=e.message}
+          fs.writeFileSync('source-survey.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'## Source survey\n\n| Source | Result |\n|---|---|\n'+report.sources.map(s=>'| '+s.name+' | '+s.status+' |').join('\n')+'\n\nNo verified offers. Merchant permission and delivery remain unverified.\n');
+          
+          EOF
+          node survey.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source-survey
+          path: source-survey.json
